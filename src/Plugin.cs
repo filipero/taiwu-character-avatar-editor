@@ -81,37 +81,76 @@ namespace CharacterAvatarEditorButton
     // the result via CharacterShaveAvatar — the same backend call the game's real barbershop
     // feature uses. See src-backend/Plugin.cs for why a companion backend patch is required for
     // saves to actually stick.
+    // The panel's OnInit only runs once per panel lifetime; browsing between the player's own
+    // Taiwu character and companions/NPCs within the same panel instance instead goes through
+    // RefreshAll (confirmed by decompiling ViewCharacterMenuInfo: it's what re-runs
+    // RefreshFollowButton/RefreshLoveAndHateButtonInfos/RefreshAvatar/RefreshTaiwuOnlyContent
+    // etc. on every character switch). A button injected once in OnInit and left alone therefore
+    // persists across switches regardless of context — which is exactly why a button anchored to
+    // characterCircle showed up on both the player's own page and the companion/relation page:
+    // it's the same GameObject the whole time, just sometimes drawn under whatever that other
+    // context conditionally shows around it. Patching RefreshAll too lets the button's presence
+    // and style adapt on every switch instead of only at first creation.
     [HarmonyPatch(typeof(ViewCharacterMenuInfo), "OnInit")]
     internal static class ViewCharacterMenuInfo_OnInit_Patch
     {
-        private const string ButtonName = "EditAppearanceButton_Mod";
-
         [HarmonyPostfix]
         internal static void Postfix(ViewCharacterMenuInfo __instance)
         {
+            ViewCharacterMenuInfo_RefreshAll_Patch.InjectButtons(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(ViewCharacterMenuInfo), "RefreshAll")]
+    internal static class ViewCharacterMenuInfo_RefreshAll_Patch
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(ViewCharacterMenuInfo __instance)
+        {
+            InjectButtons(__instance);
+        }
+
+        private const string StandaloneButtonName = "EditAppearanceButton_Mod";
+        private const string RowButtonName = "EditAppearanceRowButton_Mod";
+
+        internal static void InjectButtons(ViewCharacterMenuInfo instance)
+        {
             try
             {
-                InjectButton(__instance);
+                // The player's own character page has no Follow/Love/Enemy row at all (you can't
+                // have a relation with yourself) — only companions/NPCs do — so there's no
+                // existing button family to match there and the standalone corner button is kept
+                // for that case. Whichever one doesn't apply to the character currently being
+                // viewed is deactivated rather than destroyed, so switching back and forth doesn't
+                // repeatedly recreate either.
+                bool isTaiwu = instance.CharacterMenu.CurrentCharacterIsTaiwu;
+
+                var standalone = EnsureStandaloneButton(instance);
+                if (standalone != null) standalone.SetActive(isTaiwu);
+
+                var row = EnsureRowButton(instance);
+                if (row != null) row.SetActive(!isTaiwu);
             }
             catch (Exception ex)
             {
-                FileLog.Write("Failed to inject Edit Appearance button: " + ex);
+                FileLog.Write("Failed to inject Edit Appearance button(s): " + ex);
             }
         }
 
-        private static void InjectButton(ViewCharacterMenuInfo instance)
+        private static GameObject? EnsureStandaloneButton(ViewCharacterMenuInfo instance)
         {
             var circleField = AccessTools.Field(typeof(ViewCharacterMenuInfo), "characterCircle");
             var circle = circleField?.GetValue(instance) as Component;
             if (circle == null)
             {
                 FileLog.Write("characterCircle field not found (game version mismatch?).");
-                return;
+                return null;
             }
 
-            if (circle.transform.Find(ButtonName) != null) return; // already injected for this panel instance
+            var existing = circle.transform.Find(StandaloneButtonName);
+            if (existing != null) return existing.gameObject;
 
-            var buttonGO = new GameObject(ButtonName, typeof(RectTransform), typeof(Image), typeof(Button));
+            var buttonGO = new GameObject(StandaloneButtonName, typeof(RectTransform), typeof(Image), typeof(Button));
             // A fresh GameObject defaults to Unity's "Default" layer; matching the parent's layer
             // is required for the button to actually receive clicks (rendering doesn't care, but
             // the UI raycaster's event camera is filtered to a specific layer).
@@ -128,13 +167,6 @@ namespace CharacterAvatarEditorButton
             rect.anchoredPosition = new Vector2(-10f, 10f);
             buttonGO.transform.SetAsLastSibling();
 
-            // SetAsLastSibling only wins the draw order against other children of
-            // characterCircle — this panel is reused for other screens (e.g. the companion/
-            // relation view) that overlay their own elements (Follow/Love/Enemy icons,
-            // Reincarnation/Details bar) as siblings elsewhere in the hierarchy, not as children
-            // of the circle, so plain sibling order can still leave the button drawn underneath
-            // them there. An overridden Canvas sorting order forces this button (and its raycast
-            // target) above everything else in the panel regardless of where it sits in the tree.
             var buttonCanvas = buttonGO.AddComponent<Canvas>();
             buttonCanvas.overrideSorting = true;
             buttonCanvas.sortingOrder = 100;
@@ -165,6 +197,85 @@ namespace CharacterAvatarEditorButton
             label.alignment = TextAnchor.MiddleCenter;
             label.color = Color.white;
             label.raycastTarget = false;
+
+            return buttonGO;
+        }
+
+        // Clones the existing followButton so the Edit button inherits the same circular chrome
+        // as Follow/Love/Enemy and sits as a genuine member of that row — which sidesteps the
+        // cross-container draw-order problem entirely, since it's now a real sibling in the same
+        // correctly-layered container instead of something layered in from characterCircle.
+        private static GameObject? EnsureRowButton(ViewCharacterMenuInfo instance)
+        {
+            var followField = AccessTools.Field(typeof(ViewCharacterMenuInfo), "followButton");
+            var loveField = AccessTools.Field(typeof(ViewCharacterMenuInfo), "loveButton");
+            var hateField = AccessTools.Field(typeof(ViewCharacterMenuInfo), "hateButton");
+            var followBtn = followField?.GetValue(instance) as Button;
+            var loveBtn = loveField?.GetValue(instance) as Button;
+            var hateBtn = hateField?.GetValue(instance) as Button;
+            if (followBtn == null || loveBtn == null || hateBtn == null)
+            {
+                FileLog.Write("followButton/loveButton/hateButton fields not found (game version mismatch?).");
+                return null;
+            }
+
+            var container = hateBtn.transform.parent;
+            var existing = container.Find(RowButtonName);
+            if (existing != null) return existing.gameObject;
+
+            var rowBtnGO = UnityEngine.Object.Instantiate(followBtn.gameObject, container);
+            rowBtnGO.name = RowButtonName;
+            rowBtnGO.layer = hateBtn.gameObject.layer;
+
+            // Continue the same left-to-right spacing the row already uses, one slot past Enemy,
+            // rather than a guessed offset.
+            var loveRect = (RectTransform)loveBtn.transform;
+            var hateRect = (RectTransform)hateBtn.transform;
+            var rowRect = (RectTransform)rowBtnGO.transform;
+            var spacing = hateRect.anchoredPosition - loveRect.anchoredPosition;
+            rowRect.anchorMin = hateRect.anchorMin;
+            rowRect.anchorMax = hateRect.anchorMax;
+            rowRect.pivot = hateRect.pivot;
+            rowRect.sizeDelta = hateRect.sizeDelta;
+            rowRect.anchoredPosition = hateRect.anchoredPosition + spacing;
+            rowRect.SetAsLastSibling();
+
+            // Strip whatever icon/selected-state graphics this inherited from followButton — none
+            // of it applies to an "Edit" action — and any tooltip behavior tied to Follow's own
+            // (unset, on our clone) runtime data.
+            foreach (var img in rowBtnGO.GetComponentsInChildren<Image>(true))
+            {
+                if (img.gameObject != rowBtnGO) img.gameObject.SetActive(false);
+            }
+            var tooltipType = AccessTools.TypeByName("TooltipInvoker");
+            if (tooltipType != null)
+            {
+                var tooltipComponent = rowBtnGO.GetComponent(tooltipType);
+                if (tooltipComponent != null) UnityEngine.Object.Destroy(tooltipComponent);
+            }
+
+            var rowButton = rowBtnGO.GetComponent<Button>();
+            rowButton.onClick = new Button.ButtonClickedEvent();
+            rowButton.onClick.AddListener(() => OnEditAppearanceClicked(instance));
+
+            var labelGO = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            labelGO.layer = rowBtnGO.layer;
+            labelGO.transform.SetParent(rowBtnGO.transform, worldPositionStays: false);
+            var labelRect = (RectTransform)labelGO.transform;
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = Vector2.zero;
+            labelRect.offsetMax = Vector2.zero;
+
+            var label = labelGO.GetComponent<Text>();
+            label.text = "Edit";
+            label.font = Font.CreateDynamicFontFromOSFont("Arial", 13);
+            label.fontSize = 13;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = Color.white;
+            label.raycastTarget = false;
+
+            return rowBtnGO;
         }
 
         private static void OnEditAppearanceClicked(ViewCharacterMenuInfo instance)
