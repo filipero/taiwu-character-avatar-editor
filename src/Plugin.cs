@@ -128,6 +128,18 @@ namespace CharacterAvatarEditorButton
             rect.anchoredPosition = new Vector2(-10f, 10f);
             buttonGO.transform.SetAsLastSibling();
 
+            // SetAsLastSibling only wins the draw order against other children of
+            // characterCircle — this panel is reused for other screens (e.g. the companion/
+            // relation view) that overlay their own elements (Follow/Love/Enemy icons,
+            // Reincarnation/Details bar) as siblings elsewhere in the hierarchy, not as children
+            // of the circle, so plain sibling order can still leave the button drawn underneath
+            // them there. An overridden Canvas sorting order forces this button (and its raycast
+            // target) above everything else in the panel regardless of where it sits in the tree.
+            var buttonCanvas = buttonGO.AddComponent<Canvas>();
+            buttonCanvas.overrideSorting = true;
+            buttonCanvas.sortingOrder = 100;
+            buttonGO.AddComponent<GraphicRaycaster>();
+
             var image = buttonGO.GetComponent<Image>();
             image.color = new Color(0.15f, 0.15f, 0.18f, 0.92f);
             image.raycastTarget = true;
