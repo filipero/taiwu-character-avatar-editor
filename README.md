@@ -14,6 +14,10 @@ A mod for [The Scroll of Taiwu](https://store.steampowered.com/app/838350/) (太
 
 ## Installation
 
+**Easiest**: subscribe via the in-game mod browser — open the game, go to the **Mods** menu, and find "Character Avatar Editor" in the Workshop list (or subscribe directly on the [Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3760912285)). It'll download and enable automatically.
+
+**Manual**:
+
 1. Download the latest release (or build from source — see below).
 2. Copy the `CharacterAvatarEditorButton` folder into your game's `Mod` folder:
    `<Steam library>\steamapps\common\The Scroll Of Taiwu\Mod\CharacterAvatarEditorButton\`
