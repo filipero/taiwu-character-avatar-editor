@@ -3,9 +3,9 @@ return {
 	Author = "filipero",
 	Version = "1.0.0.0",
 	Source = 0,
-	Cover = "cover.jpg",
-	Title = "Character Avatar Editor Button",
-	Description = "Adds an 'Edit Appearance' button to the character page, letting you re-open the avatar editor for an existing character.",
+	Cover = "cover.png",
+	Title = "Character Avatar Editor",
+	Description = "Adds an \'Edit Appearance\' button to the character page, letting you re-open the avatar editor for an existing character. Source code: https://github.com/filipero/taiwu-character-avatar-editor",
 	FrontendPlugins = {
 		[1] = "CharacterAvatarEditorButton.dll",
 	},
@@ -22,10 +22,21 @@ return {
 		},
 	},
 	FileId = 1,
-	WorkshopCover = nil,
 	Visibility = 0,
 	UpdateLogList = { },
 	ChangeConfig = false,
 	HasArchive = false,
 	NeedRestartWhenSettingChanged = false,
+	GameVersion = "1.0.55",
+	WorkshopCover = "cover.png",
+	DetailImageList = {
+		[1] = "cover.png",
+	},
+	TagList = {
+		[1] = "Modifications",
+		[2] = "Arts",
+	},
+	SettingGroups = {
+		[1] = "Default",
+	},
 }
